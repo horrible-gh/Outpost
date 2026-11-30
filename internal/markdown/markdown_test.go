@@ -1,4 +1,4 @@
-package patrol
+package markdown
 
 import (
 	"strings"
@@ -12,7 +12,7 @@ func TestRenderMarkdownRendersCommonJournalSyntax(t *testing.T) {
 		"| Item | Result |\n| --- | --- |\n| CPU | 4.2% |\n\n" +
 		"> follow up tomorrow\n\n" +
 		"```text\nhello <world>\n```\n"
-	html := renderMarkdown(raw)
+	html := Render(raw)
 	for _, want := range []string{
 		"<h1>Patrol 17</h1>",
 		"<strong>Summary:</strong> healthy",
@@ -34,7 +34,7 @@ func TestRenderMarkdownEscapesHTMLAndUnsafeLinks(t *testing.T) {
 [bad](javascript:alert(1))
 [good](https://example.com)
 `
-	html := renderMarkdown(raw)
+	html := Render(raw)
 	if strings.Contains(html, "<script>") {
 		t.Fatalf("raw html must be escaped: %s", html)
 	}

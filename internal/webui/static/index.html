@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Outpost</title>
+<link rel="stylesheet" href="/app.css">
+<script src="/i18n.js" defer></script>
+<script src="/app.js" defer></script>
+</head>
+<body>
+<!-- Setup / sign-in -->
+<div class="gate-screen" id="gate" hidden>
+  <form class="gate-card" id="gate-form" novalidate>
+    <div class="brand">
+      <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M13 2 L22 8 V24 H4 V8 Z" fill="none" stroke-width="2"/><rect x="10" y="11" width="6" height="5"/><path d="M10 24 V19 H16 V24" fill="none" stroke-width="2"/></svg>
+      <b>Outpost</b>
+    </div>
+    <h1 id="gate-title"></h1>
+    <p class="sub" id="gate-sub"></p>
+    <p class="form-error" id="gate-error" role="alert" hidden></p>
+    <div class="field" id="gate-token-field"><label for="gate-token" data-t="setup.token"></label><input id="gate-token" autocomplete="off"></div>
+    <div class="field"><label for="gate-login" data-t="login.id"></label><input id="gate-login" autocomplete="username" required></div>
+    <div class="field"><label for="gate-password" data-t="login.password"></label><input id="gate-password" type="password" autocomplete="current-password" required></div>
+    <button class="btn" type="submit" id="gate-submit"></button>
+    <label class="lang"><span data-t="nav.language"></span> <select class="lang-select"></select></label>
+  </form>
+</div>
+
+<div class="shell" id="app" hidden>
+  <nav class="side" data-t-aria="nav.main">
+    <div class="brand">
+      <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M13 2 L22 8 V24 H4 V8 Z" fill="none" stroke="#9CC3BE" stroke-width="2"/><rect x="10" y="11" width="6" height="5" fill="#9CC3BE"/><path d="M10 24 V19 H16 V24" fill="none" stroke="#9CC3BE" stroke-width="2"/></svg>
+      <b>Outpost</b>
+    </div>
+    <button data-view="today"><span data-t="nav.today"></span></button>
+    <button data-view="journals"><span data-t="nav.journals"></span> <span class="count" id="c-journals" hidden></span></button>
+    <button data-view="issues"><span data-t="nav.issues"></span> <span class="count warn" id="c-issues" hidden></span></button>
+    <button data-view="playbooks"><span data-t="nav.playbooks"></span> <span class="count warn" id="c-drafts" hidden></span></button>
+    <button data-view="directives"><span data-t="nav.directives"></span></button>
+    <button data-view="patrollers"><span data-t="nav.patrollers"></span></button>
+    <button data-view="access"><span data-t="nav.access"></span></button>
+    <div class="foot">
+      <label class="lang"><span data-t="nav.language"></span><select class="lang-select"></select></label>
+      <div class="who-am-i"><span id="whoami"></span><br><a href="#" class="lnk" id="logout" data-t="nav.logout"></a></div>
+    </div>
+  </nav>
+  <main id="main" tabindex="-1"></main>
+</div>
+
+<dialog id="dialog"></dialog>
+<div class="toast" id="toast" role="status" hidden></div>
+</body>
+</html>

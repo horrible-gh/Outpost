@@ -1,4 +1,6 @@
-package patrol
+// Package markdown renders a safe subset of Markdown to HTML. Raw HTML is
+// always escaped and links are limited to http, https, mailto and relative URLs.
+package markdown
 
 import (
 	"fmt"
@@ -21,7 +23,7 @@ var (
 	mdLanguageClean = regexp.MustCompile(`[^A-Za-z0-9_+.-]`)
 )
 
-func renderMarkdown(markdown string) string {
+func Render(markdown string) string {
 	markdown = strings.ReplaceAll(markdown, "\r\n", "\n")
 	markdown = strings.ReplaceAll(markdown, "\r", "\n")
 	lines := strings.Split(markdown, "\n")
