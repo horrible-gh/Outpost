@@ -2,6 +2,10 @@ package core
 
 import (
 	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -114,36 +118,8 @@ func TestEnrollmentAndRenewal(t *testing.T) {
 	}
 }
 
-func TestWriterAppliesDirectlyByDefault(t *testing.T) {
-	s, _ := newTestService(t)
-	mustPatroller(t, s, "web-01", 180)
-	if got := s.Settings().WriterApply; got != WriterApplyDirect {
-		t.Fatalf("default writer_apply = %q", got)
-	}
-	np, err := s.CreatePlaybook(writer, basePlaybook("web-01"))
-	if err != nil || !np.Applied {
-		t.Fatalf("writer new playbook should apply directly: %v %+v", err, np)
-	}
-	in := basePlaybook("web-01")
-	in.AllowedCommands = append(in.AllowedCommands, "Group-Object -Property")
-	r, err := s.SubmitVersion(writer, np.PlaybookID, in)
-	if err != nil || !r.Applied || len(r.Version.ApprovalReasons) != 0 {
-		t.Fatalf("writer command change should apply directly: %v %+v", err, r)
-	}
-	mv, err := s.NextMission("web-01")
-	if err != nil || !contains(mv.AllowedCommands, "Group-Object -Property") {
-		t.Fatalf("mission should carry the new command: %v %v", err, mv.AllowedCommands)
-	}
-	if _, err := s.UpdateSettings(Settings{WriterApply: "sometimes"}); !errors.Is(err, ErrInvalid) {
-		t.Fatalf("unknown mode must be invalid: %v", err)
-	}
-}
-
 func TestPlaybookApprovalGate(t *testing.T) {
 	s, _ := newTestService(t)
-	if _, err := s.UpdateSettings(Settings{WriterApply: WriterApplyReview}); err != nil {
-		t.Fatal(err)
-	}
 	mustPatroller(t, s, "web-01", 180)
 	mustPatroller(t, s, "db-01", 270)
 	res, err := s.CreatePlaybook(admin, basePlaybook("web-01"))
@@ -408,5 +384,82 @@ func TestPersistenceAndRollback(t *testing.T) {
 	}
 	if ps := s2.Patrollers(); len(ps) != 1 || ps[0].ID != "nas-01" || ps[0].WindowStart != 23*60 {
 		t.Fatalf("reloaded patrollers = %+v", ps)
+	}
+}
+
+// TestWriterCommandAdditionWaitsForApproval reproduces the reported case: a
+// writer adds five commands to v8 (21 -> 26). The draft must be pending with
+// a commands reason and v8 must stay active. It also reopens the service from
+// a state file that still carries the removed writer_apply=direct setting, so
+// that leftover cannot switch the gate off.
+func TestWriterCommandAdditionWaitsForApproval(t *testing.T) {
+	dir := t.TempDir()
+	s, err := Open(Options{Dir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustPatroller(t, s, "web-01", 180)
+	in := basePlaybook("web-01")
+	in.AllowedCommands = nil
+	for i := 0; i < 21; i++ {
+		in.AllowedCommands = append(in.AllowedCommands, fmt.Sprintf("cmd-%02d", i))
+	}
+	res, err := s.CreatePlaybook(admin, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := res.PlaybookID
+	for v := 2; v <= 8; v++ {
+		in.Instructions = fmt.Sprintf("## Check v%d", v)
+		if r, err := s.SubmitVersion(admin, id, in); err != nil || r.Version.Version != v {
+			t.Fatalf("admin v%d: %v %+v", v, err, r)
+		}
+	}
+
+	path := filepath.Join(dir, "outpost-state.json")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacy := strings.Replace(string(data), `"sequence"`, `"settings":{"writer_apply":"direct"},"sequence"`, 1)
+	if legacy == string(data) {
+		t.Fatal("could not inject legacy settings")
+	}
+	if err := os.WriteFile(path, []byte(legacy), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if s, err = Open(Options{Dir: dir}); err != nil {
+		t.Fatalf("reopen with legacy settings: %v", err)
+	}
+
+	in.BaseVersion = 8
+	for i := 21; i < 26; i++ {
+		in.AllowedCommands = append(in.AllowedCommands, fmt.Sprintf("cmd-%02d", i))
+	}
+	r, err := s.SubmitVersion(writer, id, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Applied || r.Version.Version != 9 || r.Version.Status != VersionPending || r.Version.BaseVersion != 8 {
+		t.Fatalf("v9 should be pending against v8: %+v", r)
+	}
+	if got := r.Version.ApprovalReasons; len(got) != 1 || got[0] != "allowed_commands_changed" {
+		t.Fatalf("reasons = %v", got)
+	}
+	pb, _ := s.Playbook(id)
+	if a := pb.Active(); a == nil || a.Version != 8 || len(a.AllowedCommands) != 21 {
+		t.Fatalf("v8 must stay active with 21 commands: %+v", a)
+	}
+
+	// [] and null are the same (empty) set, but clearing a non-empty list is a
+	// change and still waits.
+	if !sameSet(nil, []string{}) || sameSet(nil, []string{"df -h"}) || sameSet([]string{"a", "b"}, []string{"a"}) {
+		t.Fatal("sameSet must treat only equal sets as equal")
+	}
+	cleared := in
+	cleared.AllowedCommands = []string{}
+	cleared.BaseVersion = 8
+	if r, err := s.SubmitVersion(writer, id, cleared); err != nil || r.Applied {
+		t.Fatalf("clearing commands must wait: %v %+v", err, r)
 	}
 }

@@ -24,11 +24,10 @@ type PlaybookInput struct {
 	BaseVersion     int      `json:"base_version"`
 }
 
-// Approval rule. By default (WriterApplyDirect) every writer submission applies
-// immediately. With WriterApplyReview, a writer's change to allowed commands
-// or to the patrollers a playbook applies to, and any new playbook from a
-// writer, waits for the administrator, because those fields decide what each
-// patroller is permitted to run. The administrator's own edits always apply.
+// Approval rule: a writer's change to allowed commands or to the patrollers a
+// playbook applies to must be approved by the administrator, because those
+// fields decide what each patroller is permitted to run. Text-only changes
+// apply immediately. The administrator's own edits always apply immediately.
 func approvalReasons(active *PlaybookVersion, next PlaybookVersion) []string {
 	if active == nil {
 		return []string{"new_playbook"}
@@ -101,7 +100,7 @@ func (s *Service) CreatePlaybook(actor Actor, in PlaybookInput) (SubmitResult, e
 		}
 		pb := Playbook{ID: s.nextID("pb"), CreatedAt: s.now()}
 		v.Version, v.Author, v.CreatedAt, v.BaseVersion = 1, actor, s.now(), 0
-		if actor.Kind == "admin" || !s.state.Settings.writerNeedsReview() {
+		if actor.Kind == "admin" {
 			v.Status = VersionActive
 		} else {
 			v.Status = VersionPending
@@ -140,10 +139,7 @@ func (s *Service) SubmitVersion(actor Actor, playbookID string, in PlaybookInput
 		}
 		v.Version = pb.Versions[len(pb.Versions)-1].Version + 1
 		v.Author, v.CreatedAt = actor, s.now()
-		var reasons []string
-		if s.state.Settings.writerNeedsReview() {
-			reasons = approvalReasons(active, v)
-		}
+		reasons := approvalReasons(active, v)
 		now := s.now()
 		// A newer submission replaces any draft still waiting.
 		for i := range pb.Versions {

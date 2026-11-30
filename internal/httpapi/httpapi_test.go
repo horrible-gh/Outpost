@@ -147,10 +147,7 @@ func TestPatrollerAndWriterFlow(t *testing.T) {
 	}
 	pbID := pb["playbook_id"].(string)
 
-	// Review mode: text change applies (201), command change waits (202).
-	if code, body := h.do("PATCH", "/api/admin/settings", "", map[string]string{"writer_apply": "review"}, true); code != 200 {
-		t.Fatalf("settings: %d %v", code, body)
-	}
+	// Writer: text change applies (201), command change waits (202).
 	_, wt := h.do("POST", "/api/admin/tokens", "", map[string]any{"name": "playbook-ai"}, true)
 	writer := wt["secret"].(string)
 	if code, _ := h.do("GET", "/api/v1/missions/next", writer, nil, false); code != 401 {
@@ -219,12 +216,11 @@ func TestNewPlaybookDraftKeepsBaseVersionZero(t *testing.T) {
 	if code, body := h.do("POST", "/api/admin/patrollers", "", map[string]any{"id": "web-01"}, true); code != 201 {
 		t.Fatalf("create patroller: %d %v", code, body)
 	}
-	h.do("PATCH", "/api/admin/settings", "", map[string]string{"writer_apply": "review"}, true)
 	_, wt := h.do("POST", "/api/admin/tokens", "", map[string]any{"name": "playbook-ai"}, true)
 	writer := wt["secret"].(string)
 	code, res := h.do("POST", "/api/v1/playbooks", writer, map[string]any{"name": "New", "instructions": "check", "allowed_commands": []string{"df -h"}, "patrollers": []string{"web-01"}}, false)
-	if code != 201 || res["applied"] != false {
-		t.Fatalf("writer new playbook should be stored as pending: %d %v", code, res)
+	if code != 202 || res["applied"] != false {
+		t.Fatalf("writer new playbook should be stored as pending (202): %d %v", code, res)
 	}
 	pbID := res["playbook_id"].(string)
 
@@ -238,25 +234,114 @@ func TestNewPlaybookDraftKeepsBaseVersionZero(t *testing.T) {
 	}
 }
 
-func TestWriterRegistersCommandsDirectly(t *testing.T) {
+// TestWriterDraftApprovalGate covers the writer approval rule end to end:
+// instruction-only and reordered-command drafts apply (201), command and
+// patroller changes and new playbooks wait (202), and approval swaps the
+// active version.
+func TestWriterDraftApprovalGate(t *testing.T) {
 	h := newHarness(t)
-	h.do("POST", "/api/admin/patrollers", "", map[string]any{"id": "web-01"}, true)
-	_, st := h.do("GET", "/api/admin/settings", "", nil, true)
-	if st["writer_apply"] != "direct" {
-		t.Fatalf("default writer_apply = %v", st["writer_apply"])
+	for _, id := range []string{"web-01", "db-01"} {
+		if code, body := h.do("POST", "/api/admin/patrollers", "", map[string]any{"id": id}, true); code != 201 {
+			t.Fatalf("create patroller %s: %d %v", id, code, body)
+		}
 	}
 	_, wt := h.do("POST", "/api/admin/tokens", "", map[string]any{"name": "playbook-ai"}, true)
 	writer := wt["secret"].(string)
-	code, res := h.do("POST", "/api/v1/playbooks", writer, map[string]any{"name": "Win", "instructions": "check", "allowed_commands": []string{"Get-Service"}, "patrollers": []string{"web-01"}}, false)
+
+	cmds := []string{"df -h", "ss -tunap", "uptime"}
+	body := func(base int, instructions string, commands, patrollers []string) map[string]any {
+		return map[string]any{"name": "Linux", "instructions": instructions, "allowed_commands": commands, "patrollers": patrollers, "deadline_minutes": 60, "base_version": base, "reason": "test"}
+	}
+	code, res := h.do("POST", "/api/admin/playbooks", "", body(0, "check", cmds, []string{"web-01"}), true)
 	if code != 201 || res["applied"] != true {
-		t.Fatalf("writer playbook should apply directly: %d %v", code, res)
+		t.Fatalf("admin playbook should apply: %d %v", code, res)
 	}
 	pbID := res["playbook_id"].(string)
-	code, res = h.do("POST", "/api/v1/playbooks/"+pbID+"/drafts", writer, map[string]any{"name": "Win", "instructions": "check", "allowed_commands": []string{"Get-Service", "Where-Object -Property", "Group-Object -Property"}, "patrollers": []string{"web-01"}, "base_version": 1, "reason": "aggregate output"}, false)
+	drafts := "/api/v1/playbooks/" + pbID + "/drafts"
+	versions := func() []map[string]any {
+		_, pb := h.do("GET", "/api/v1/playbooks/"+pbID, writer, nil, false)
+		var out []map[string]any
+		for _, v := range pb["versions"].([]any) {
+			out = append(out, v.(map[string]any))
+		}
+		return out
+	}
+	expectStatuses := func(step string, want ...string) {
+		t.Helper()
+		vs := versions()
+		if len(vs) != len(want) {
+			t.Fatalf("%s: %d versions, want %d", step, len(vs), len(want))
+		}
+		for i, v := range vs {
+			if v["status"] != want[i] {
+				t.Fatalf("%s: v%v is %v, want %s", step, v["version"], v["status"], want[i])
+			}
+		}
+	}
+	expectPending := func(step string, code int, res map[string]any, version int, reasons ...string) {
+		t.Helper()
+		v, _ := res["version"].(map[string]any)
+		if code != 202 || res["applied"] != false || v["status"] != "pending" || v["version"] != float64(version) {
+			t.Fatalf("%s: want 202 pending v%d, got %d %v", step, version, code, res)
+		}
+		got, _ := v["approval_reasons"].([]any)
+		if len(got) != len(reasons) {
+			t.Fatalf("%s: approval_reasons = %v, want %v", step, got, reasons)
+		}
+		for i, r := range reasons {
+			if got[i] != r {
+				t.Fatalf("%s: approval_reasons = %v, want %v", step, got, reasons)
+			}
+		}
+	}
+
+	// 1. Instruction-only change applies; v1 is superseded.
+	code, res = h.do("POST", drafts, writer, body(1, "check more", cmds, []string{"web-01"}), false)
+	if v := res["version"].(map[string]any); code != 201 || v["status"] != "active" || v["approval_reasons"] != nil {
+		t.Fatalf("1. instruction-only: %d %v", code, res)
+	}
+	expectStatuses("1", "superseded", "active")
+
+	// 3. Same commands in another order count as unchanged.
+	code, res = h.do("POST", drafts, writer, body(2, "check more", []string{"uptime", "df -h", "ss -tunap"}, []string{"web-01"}), false)
 	if code != 201 || res["applied"] != true {
-		t.Fatalf("writer command change should apply directly: %d %v", code, res)
+		t.Fatalf("3. reordered commands: %d %v", code, res)
 	}
-	if code, _ := h.do("PATCH", "/api/admin/settings", writer, map[string]string{"writer_apply": "direct"}, false); code != 401 {
-		t.Fatal("writer must not change settings")
+	expectStatuses("3", "superseded", "superseded", "active")
+
+	// 2. Adding a command waits; v3 stays active.
+	code, res = h.do("POST", drafts, writer, body(3, "check more", append(append([]string{}, cmds...), "lsof -i"), []string{"web-01"}), false)
+	expectPending("2. added command", code, res, 4, "allowed_commands_changed")
+	expectStatuses("2", "superseded", "superseded", "active", "pending")
+
+	// 4. Patroller change waits (it replaces the earlier pending draft).
+	code, res = h.do("POST", drafts, writer, body(3, "check more", cmds, []string{"web-01", "db-01"}), false)
+	expectPending("4. patrollers", code, res, 5, "patrollers_changed")
+	expectStatuses("4", "superseded", "superseded", "active", "superseded", "pending")
+
+	// The pending draft never reaches patrollers: the playbook's active version is still v3.
+	if v := versions()[4]; v["base_version"] != float64(3) {
+		t.Fatalf("pending draft base_version = %v, want 3", v["base_version"])
 	}
+
+	// 6. Approving a draft whose base is the active version activates it.
+	if code, body := h.do("POST", "/api/admin/playbooks/"+pbID+"/versions/5/approve", "", map[string]string{"note": "ok"}, true); code != 200 || body["status"] != "active" {
+		t.Fatalf("6. approve: %d %v", code, body)
+	}
+	expectStatuses("6", "superseded", "superseded", "superseded", "superseded", "active")
+
+	// 7. A draft whose base is no longer active cannot be approved.
+	code, res = h.do("POST", drafts, writer, body(5, "check more", append(append([]string{}, cmds...), "free -m"), []string{"web-01", "db-01"}), false)
+	expectPending("7. setup", code, res, 6, "allowed_commands_changed")
+	if code, res := h.do("POST", "/api/admin/playbooks/"+pbID+"/versions", "", body(5, "admin edit", cmds, []string{"web-01", "db-01"}), true); code != 201 || res["applied"] != true {
+		t.Fatalf("7. admin edit: %d %v", code, res)
+	}
+	// The admin save supersedes the waiting draft, so it is no longer pending.
+	if code, _ := h.do("POST", "/api/admin/playbooks/"+pbID+"/versions/6/approve", "", map[string]string{}, true); code != 409 {
+		t.Fatalf("7. approving a replaced draft must conflict, got %d", code)
+	}
+
+	// 5. A new playbook from a writer waits.
+	code, res = h.do("POST", "/api/v1/playbooks", writer, body(0, "check", cmds, []string{"web-01"}), false)
+	expectPending("5. new playbook", code, res, 1, "new_playbook")
 }

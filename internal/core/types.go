@@ -233,24 +233,7 @@ type State struct {
 	Issues        []Issue          `json:"issues"`
 	Directives    []Directive      `json:"directives"`
 	Journals      []JournalMeta    `json:"journals"`
-	Settings      Settings         `json:"settings"`
 	Sequence      map[string]int64 `json:"sequence"`
 }
-
-const (
-	// WriterApplyDirect applies every playbook-writer submission immediately.
-	WriterApplyDirect = "direct"
-	// WriterApplyReview holds writer changes to allowed commands or patrollers,
-	// and new playbooks, until the administrator approves them.
-	WriterApplyReview = "review"
-)
-
-type Settings struct {
-	// WriterApply is empty in states written before the setting existed;
-	// that means WriterApplyDirect.
-	WriterApply string `json:"writer_apply,omitempty"`
-}
-
-func (s Settings) writerNeedsReview() bool { return s.WriterApply == WriterApplyReview }
 
 const schemaVersion = 1

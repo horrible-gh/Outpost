@@ -39,21 +39,14 @@ func (s *Server) handleHelp(w http.ResponseWriter, r *http.Request, _ core.Actor
 		},
 		"writer_workflow": []string{
 			"GET /api/v1/playbooks and recent /api/v1/journals and /api/v1/issues to decide what to change.",
-			"POST /api/v1/playbooks/{id}/drafts with the full new content (instructions, allowed_commands, patrollers), base_version set to the active version, and a reason.",
-			"201 Created means it was applied; 202 Accepted means the administrator requires review and it waits for approval.",
+			"POST /api/v1/playbooks/{id}/drafts with the full new content, base_version set to the active version, and a reason.",
+			"202 Accepted means the draft waits for the administrator; 201 Created means it was applied.",
 		},
-		"approval_rule": approvalRule(s.svc.Settings()),
+		"approval_rule": "A writer's change to allowed_commands or patrollers, and any new playbook from a writer, waits for administrator approval. Instruction-only changes apply immediately.",
 		"guardrails":    core.Guardrails,
 		"errors":        "Errors are JSON {\"error\": message}. 400 invalid input, 401 missing or bad credential, 403 forbidden, 404 not found, 409 conflict (state changed; re-read), 413 body too large, 429 too many attempts.",
 		"routes":        routes,
 	})
-}
-
-func approvalRule(st core.Settings) string {
-	if st.WriterApply == core.WriterApplyReview {
-		return "Review mode: a writer's change to allowed_commands or patrollers, and any new playbook from a writer, waits for administrator approval. Instruction-only changes apply immediately."
-	}
-	return "Direct mode: every writer submission, including allowed_commands and patrollers, applies immediately. Each version records its author and the previous version stays in the history."
 }
 
 func removeFile(path string) error {

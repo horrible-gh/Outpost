@@ -23,8 +23,6 @@ func (s *Server) routeTable() []route {
 		{Method: "POST", Path: "/api/admin/password", Auth: authAdmin, Summary: "Change the password; ends every session.", Body: `{"current","next"}`, handler: s.handlePassword},
 		{Method: "GET", Path: "/api/admin/overview", Auth: authAdmin, Summary: "Today's roster, counts and pending drafts.", handler: s.handleOverview},
 
-		{Method: "GET", Path: "/api/admin/settings", Auth: authAdmin, Summary: "Console settings.", handler: s.handleSettings},
-		{Method: "PATCH", Path: "/api/admin/settings", Auth: authAdmin, Summary: "Change settings. writer_apply: direct (writer changes apply at once) or review (command, patroller and new-playbook changes wait for approval).", Body: `{"writer_apply":"direct|review"}`, handler: s.handleUpdateSettings},
 		{Method: "GET", Path: "/api/admin/patrollers", Auth: authAdmin, Summary: "List patrollers.", handler: s.handlePatrollers},
 		{Method: "POST", Path: "/api/admin/patrollers", Auth: authAdmin, Summary: "Add a patroller.", Body: `{"id","label","window_start_minute","window_minutes"}`, handler: s.handleCreatePatroller},
 		{Method: "PATCH", Path: "/api/admin/patrollers/{id}", Auth: authAdmin, Summary: "Update label, expected window or enabled.", Body: `{"label","window_start_minute","window_minutes","enabled"}`, handler: s.handleUpdatePatroller},
@@ -55,8 +53,8 @@ func (s *Server) routeTable() []route {
 		{Method: "GET", Path: "/api/v1/issues", Auth: authReader, Summary: "Issues, open first. Query: patroller, status (open|closed), limit.", handler: s.handleIssues},
 
 		// ----- playbook writer -----
-		{Method: "POST", Path: "/api/v1/playbooks", Auth: authWriter, Summary: "Create a playbook. Applies at once unless the administrator requires review (201 applied, 202 waiting).", Body: playbookBody, handler: s.handleCreatePlaybook},
-		{Method: "POST", Path: "/api/v1/playbooks/{id}/drafts", Auth: authWriter, Summary: "Save a new version, including allowed_commands. Applies at once unless the administrator requires review for command or patroller changes (201 applied, 202 waiting). Send base_version = the active version you read.", Body: playbookBody, handler: s.handleSubmitVersion},
+		{Method: "POST", Path: "/api/v1/playbooks", Auth: authWriter, Summary: "Propose a new playbook. Always waits for approval.", Body: playbookBody, handler: s.handleCreatePlaybook},
+		{Method: "POST", Path: "/api/v1/playbooks/{id}/drafts", Auth: authWriter, Summary: "Propose a new version. Text-only changes apply at once; allowed_commands or patrollers changes wait for approval. Send base_version = the active version you read.", Body: playbookBody, handler: s.handleSubmitVersion},
 
 		// ----- patroller -----
 		{Method: "POST", Path: "/api/v1/enroll", Auth: authNone, Summary: "Exchange a registration token for a patroller credential (shown once, valid 180 days).", Body: `{"registration_token"}`, handler: s.handleEnroll},
@@ -156,23 +154,6 @@ func (s *Server) handlePassword(w http.ResponseWriter, r *http.Request, _ core.A
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
-}
-
-func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request, _ core.Actor, _ core.Token) {
-	writeJSON(w, http.StatusOK, s.svc.Settings())
-}
-
-func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request, _ core.Actor, _ core.Token) {
-	var in core.Settings
-	if !decode(w, r, &in) {
-		return
-	}
-	out, err := s.svc.UpdateSettings(in)
-	if err != nil {
-		writeServiceError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, out)
 }
 
 func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request, _ core.Actor, _ core.Token) {
@@ -290,7 +271,17 @@ func (s *Server) handleCreatePlaybook(w http.ResponseWriter, r *http.Request, ac
 		writeServiceError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusCreated, res)
+	writeSubmitResult(w, res)
+}
+
+// writeSubmitResult answers 201 when the version was applied and 202 when it
+// waits for the administrator.
+func writeSubmitResult(w http.ResponseWriter, res core.SubmitResult) {
+	status := http.StatusCreated
+	if !res.Applied {
+		status = http.StatusAccepted
+	}
+	writeJSON(w, status, res)
 }
 
 func (s *Server) handleSubmitVersion(w http.ResponseWriter, r *http.Request, actor core.Actor, _ core.Token) {
@@ -303,11 +294,7 @@ func (s *Server) handleSubmitVersion(w http.ResponseWriter, r *http.Request, act
 		writeServiceError(w, err)
 		return
 	}
-	status := http.StatusCreated
-	if !res.Applied {
-		status = http.StatusAccepted
-	}
-	writeJSON(w, status, res)
+	writeSubmitResult(w, res)
 }
 
 func (s *Server) handleDecide(approve bool) handler {

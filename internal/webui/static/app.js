@@ -307,10 +307,10 @@ afterRender.issues = root => {
 };
 
 // ---------- playbooks ----------
-let playbookCache = [], patrollerCache = [], writerApply = 'direct';
+let playbookCache = [], patrollerCache = [];
 async function viewPlaybooks(arg){
-  const [pbs, pats, st] = await Promise.all([api('GET', '/api/v1/playbooks'), api('GET', '/api/admin/patrollers'), api('GET', '/api/admin/settings')]);
-  playbookCache = pbs.playbooks; patrollerCache = pats.patrollers; writerApply = st.writer_apply;
+  const [pbs, pats] = await Promise.all([api('GET', '/api/v1/playbooks'), api('GET', '/api/admin/patrollers')]);
+  playbookCache = pbs.playbooks; patrollerCache = pats.patrollers;
   const drafts = [], active = [], inactive = [];
   for (const pb of playbookCache){
     for (const v of pb.versions) if (v.status === 'pending') drafts.push({pb, v});
@@ -397,7 +397,7 @@ function editPane(pb){
     <div class="field"><label for="pb-body">${esc(t('playbooks.instructions'))}</label><textarea id="pb-body" name="instructions" required>${esc(v.instructions)}</textarea><div class="hint">${esc(t('playbooks.instructionsHint'))}</div></div>
     <div class="field"><label for="pb-cmd">${esc(t('playbooks.commands'))}</label><div class="cmds" id="pb-cmds">${v.allowed_commands.map(cmdChip).join('')}</div>
       <div class="cmd-edit"><input id="pb-cmd" placeholder="${esc(t('playbooks.commandPlaceholder'))}" maxlength="200"><button type="button" class="btn ghost small" id="pb-cmd-add">${esc(t('common.add'))}</button></div>
-      <div class="hint">${esc(t(writerApply === 'review' ? 'playbooks.commandsHint' : 'playbooks.commandsHintDirect'))}</div></div>
+      <div class="hint">${esc(t('playbooks.commandsHint'))}</div></div>
     <div class="field" style="max-width:280px"><label for="pb-deadline">${esc(t('playbooks.deadline'))}</label><select id="pb-deadline" name="deadline_minutes">${opts}</select><div class="hint">${esc(t('playbooks.deadlineHint'))}</div></div>
     ${pb ? `<div class="field"><label>${esc(t('playbooks.history'))}</label><ul class="history">${history}</ul></div>` : ''}
     <div class="row-actions">${pb ? `<button type="button" class="btn ghost" id="pb-delete" style="margin-right:auto">${esc(t('common.delete'))}</button>` : ''}<button class="btn">${esc(t(pb ? 'playbooks.saveVersion' : 'playbooks.create'))}</button></div></form>`;
@@ -526,8 +526,7 @@ afterRender.patrollers = root => {
 
 // ---------- access ----------
 async function viewAccess(){
-  const [tokenRes, st] = await Promise.all([api('GET', '/api/admin/tokens'), api('GET', '/api/admin/settings')]);
-  const tokens = tokenRes.tokens;
+  const tokens = (await api('GET', '/api/admin/tokens')).tokens;
   const now = Date.now();
   const scopes = {writer: ['scope.readPlaybooks', 'scope.writeDrafts', 'scope.readJournals', 'scope.readIssues'], patroller: ['scope.ownMissions', 'scope.ownJournals'], enrollment: ['scope.enroll']};
   const rows = tokens.filter(tk => tk.kind !== 'enrollment' || (isZero(tk.revoked_at) && new Date(tk.expires_at) > now)).map(tk => {
@@ -541,13 +540,9 @@ async function viewAccess(){
     <div class="role-cards">
       <div class="pat"><div class="pat-h"><b>${esc(t('role.admin'))}</b><span class="tag t-info">${esc(t('access.webLogin'))}</span></div><p>${esc(t('access.adminDesc'))}</p></div>
       <div class="pat"><div class="pat-h"><b>${esc(t('role.patroller'))}</b><span class="tag t-info">${esc(t('access.perServer'))}</span></div><p>${esc(t('access.patrollerDesc'))}</p></div>
-      <div class="pat"><div class="pat-h"><b>${esc(t('role.writer'))}</b><span class="tag t-info">${esc(t('access.apiToken'))}</span></div><p>${esc(t(st.writer_apply === 'review' ? 'access.writerDesc' : 'access.writerDescDirect'))}</p></div></div>
+      <div class="pat"><div class="pat-h"><b>${esc(t('role.writer'))}</b><span class="tag t-info">${esc(t('access.apiToken'))}</span></div><p>${esc(t('access.writerDesc'))}</p></div></div>
     ${rows ? `<div class="scroll"><table class="tbl"><thead><tr><th>${esc(t('access.name'))}</th><th>${esc(t('access.role'))}</th><th>${esc(t('access.scopes'))}</th><th>${esc(t('access.lastUsed'))}</th><th>${esc(t('access.expires'))}</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>` : `<div class="panel empty">${esc(t('access.none'))}</div>`}
     <p class="dim small" style="margin-top:12px">${esc(t('access.hashNote'))}</p>
-    <form class="panel" id="writer-form" style="margin-top:22px;max-width:720px"><h2>${esc(t('access.writerApply'))}</h2>
-      <div class="field"><label style="font-weight:400;display:flex;gap:8px;align-items:flex-start"><input type="radio" name="writer_apply" value="direct" style="width:auto;margin-top:5px" ${st.writer_apply === 'direct' ? 'checked' : ''}><span><b>${esc(t('access.applyDirect'))}</b><br><span class="dim small">${esc(t('access.applyDirectDesc'))}</span></span></label></div>
-      <div class="field"><label style="font-weight:400;display:flex;gap:8px;align-items:flex-start"><input type="radio" name="writer_apply" value="review" style="width:auto;margin-top:5px" ${st.writer_apply === 'review' ? 'checked' : ''}><span><b>${esc(t('access.applyReview'))}</b><br><span class="dim small">${esc(t('access.applyReviewDesc'))}</span></span></label></div>
-    </form>
     <form class="panel" id="pw-form" style="margin-top:22px;max-width:520px"><h2>${esc(t('access.changePassword'))}</h2>
       <div class="field"><label for="pw-cur">${esc(t('access.currentPassword'))}</label><input id="pw-cur" name="current" type="password" autocomplete="current-password" required></div>
       <div class="field"><label for="pw-new">${esc(t('access.newPassword'))}</label><input id="pw-new" name="next" type="password" autocomplete="new-password" minlength="12" required><div class="hint">${esc(t('access.passwordHint'))}</div></div>
@@ -564,9 +559,6 @@ afterRender.access = root => {
   });
   $$('[data-revoke]', root).forEach(b => b.addEventListener('click', async () => {
     try { await api('DELETE', '/api/admin/tokens/' + encodeURIComponent(b.dataset.revoke)); toast(t('access.revokedToast')); render(); } catch (e) { fail(e); }
-  }));
-  $$('#writer-form input[name=writer_apply]', root).forEach(r => r.addEventListener('change', async () => {
-    try { await api('PATCH', '/api/admin/settings', {writer_apply: r.value}); toast(t('access.settingSaved')); render(); } catch (e) { fail(e); }
   }));
   $('#pw-form', root).addEventListener('submit', async e => {
     e.preventDefault();
