@@ -207,3 +207,29 @@ func TestLoginRateLimit(t *testing.T) {
 		t.Fatalf("expected 429 after repeated failures, got %d", code)
 	}
 }
+
+// A writer's new playbook has no active version to build on, so base_version
+// is 0. It must still be present in responses: the console compares it with the
+// active version to decide whether the draft can be approved.
+func TestNewPlaybookDraftKeepsBaseVersionZero(t *testing.T) {
+	h := newHarness(t)
+	if code, body := h.do("POST", "/api/admin/patrollers", "", map[string]any{"id": "web-01"}, true); code != 201 {
+		t.Fatalf("create patroller: %d %v", code, body)
+	}
+	_, wt := h.do("POST", "/api/admin/tokens", "", map[string]any{"name": "playbook-ai"}, true)
+	writer := wt["secret"].(string)
+	code, res := h.do("POST", "/api/v1/playbooks", writer, map[string]any{"name": "New", "instructions": "check", "allowed_commands": []string{"df -h"}, "patrollers": []string{"web-01"}}, false)
+	if code != 201 || res["applied"] != false {
+		t.Fatalf("writer new playbook should be stored as pending: %d %v", code, res)
+	}
+	pbID := res["playbook_id"].(string)
+
+	_, pb := h.do("GET", "/api/v1/playbooks/"+pbID, "", nil, true)
+	v1 := pb["versions"].([]any)[0].(map[string]any)
+	if base, ok := v1["base_version"]; !ok || base != float64(0) {
+		t.Fatalf("base_version must be serialized as 0, got %v (present=%v)", base, ok)
+	}
+	if code, body := h.do("POST", "/api/admin/playbooks/"+pbID+"/versions/1/approve", "", map[string]string{"note": "ok"}, true); code != 200 {
+		t.Fatalf("approve new playbook: %d %v", code, body)
+	}
+}

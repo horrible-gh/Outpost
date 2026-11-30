@@ -81,7 +81,7 @@ type PlaybookVersion struct {
 	Patrollers      []string  `json:"patrollers"`
 	DeadlineMinutes int       `json:"deadline_minutes"`
 	Reason          string    `json:"reason,omitempty"`
-	BaseVersion     int       `json:"base_version,omitempty"` // active version the draft was written against
+	BaseVersion     int       `json:"base_version"` // active version the draft was written against; 0 = none was active
 	Author          Actor     `json:"author"`
 	CreatedAt       time.Time `json:"created_at"`
 	ApprovalReasons []string  `json:"approval_reasons,omitempty"`

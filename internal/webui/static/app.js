@@ -370,13 +370,15 @@ function setDiff(oldList, newList){
 function draftPane(pb, v){
   const base = pb.versions.find(x => x.status === 'active') || {instructions: '', allowed_commands: [], patrollers: [], deadline_minutes: v.deadline_minutes, version: 0, name: v.name};
   const reasons = (v.approval_reasons || []).map(r => t('playbooks.reason.' + r)).join(' ');
-  const stale = base.version !== v.base_version;
+  // States written before base_version was always serialized lack the field; treat that as 0.
+  const draftBase = v.base_version ?? 0;
+  const stale = base.version !== draftBase;
   return `<div class="panel">
     <div class="review-head"><div><span class="tag t-warn">${esc(t('playbooks.pending'))}</span><h2>${esc(base.version ? t('playbooks.fromTo', {name: v.name, from: base.version, to: v.version}) : t('playbooks.newDraft', {name: v.name}))}</h2>
       <div class="dim small">${esc(t('playbooks.writtenBy', {who: authorName(v.author), when: when(v.created_at)}))}</div></div>
       <div style="display:flex;gap:8px"><button class="btn ghost" data-decide="reject" data-id="${esc(pb.id)}" data-ver="${v.version}">${esc(t('playbooks.reject'))}</button><button class="btn" data-decide="approve" data-id="${esc(pb.id)}" data-ver="${v.version}" ${stale ? 'disabled' : ''}>${esc(t('playbooks.approve'))}</button></div></div>
     <div class="gate"><svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M9 1.5 17 16H1Z" fill="none" stroke="#8A5B00" stroke-width="1.6" stroke-linejoin="round"/><path d="M9 7v4M9 13v.5" stroke="#8A5B00" stroke-width="1.8" stroke-linecap="round"/></svg>
-      <div><b>${esc(reasons)}</b> ${esc(t('playbooks.gateRule'))}${stale ? `<br><b>${esc(t('playbooks.stale', {base: v.base_version, active: base.version}))}</b>` : ''}</div></div>
+      <div><b>${esc(reasons)}</b> ${esc(t('playbooks.gateRule'))}${stale ? `<br><b>${esc(t('playbooks.stale', {base: draftBase, active: base.version}))}</b>` : ''}</div></div>
     <h2>${esc(t('playbooks.reasonTitle'))}</h2><div class="reason">${v.reason ? esc(v.reason).replace(/\n/g, '<br>') : `<span class="dim">${esc(t('playbooks.noReason'))}</span>`}</div>
     <h2>${esc(t('playbooks.commandChanges'))}</h2><div class="cmds" style="margin-bottom:20px">${setDiff(base.allowed_commands, v.allowed_commands)}</div>
     <h2>${esc(t('playbooks.patrollerChanges'))}</h2><div class="cmds" style="margin-bottom:20px">${setDiff(base.patrollers, v.patrollers)}</div>
