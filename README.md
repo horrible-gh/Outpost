@@ -38,15 +38,16 @@ patroller (AI on a server)                 Outpost
 
 | Role | How it signs in | Can do |
 |---|---|---|
-| Admin | Web console login | Everything. Approves playbook drafts, issues and revokes tokens. |
+| Admin | Web console login | Everything. Issues and revokes tokens, chooses whether writer changes need approval. |
 | Patroller | Per-server bearer credential (180 days, renewable) | Get its own mission, submit its own journal. |
-| Playbook writer | Bearer API token | Read playbooks, journals, issues; propose playbook versions. |
+| Playbook writer | Bearer API token | Read playbooks, journals, issues; write playbook versions, including allowed commands. |
 
-**Approval rule.** A writer's change to `allowed_commands` or to the
-patrollers a playbook applies to, and any new playbook from a writer, waits
-for the admin. Instruction-only changes apply immediately. The allowed-command
-list is what patrollers use to restrict themselves, so an AI must not be able to
-widen it on its own.
+**Writer changes.** By default a playbook writer's versions, including
+allowed commands, patrollers and new playbooks, apply immediately; every
+version records its author and earlier versions stay in the history. The
+admin can switch to review mode on the Access page: then changes to allowed
+commands or patrollers, and new playbooks, wait for approval, while
+instruction-only changes still apply at once.
 
 Outpost's guardrails are advisory. The patroller's environment (a dedicated
 low-privilege OS account, the AI tool's own command allowlist) is what actually

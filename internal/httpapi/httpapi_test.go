@@ -147,7 +147,10 @@ func TestPatrollerAndWriterFlow(t *testing.T) {
 	}
 	pbID := pb["playbook_id"].(string)
 
-	// Writer: text change applies (201), command change waits (202).
+	// Review mode: text change applies (201), command change waits (202).
+	if code, body := h.do("PATCH", "/api/admin/settings", "", map[string]string{"writer_apply": "review"}, true); code != 200 {
+		t.Fatalf("settings: %d %v", code, body)
+	}
 	_, wt := h.do("POST", "/api/admin/tokens", "", map[string]any{"name": "playbook-ai"}, true)
 	writer := wt["secret"].(string)
 	if code, _ := h.do("GET", "/api/v1/missions/next", writer, nil, false); code != 401 {
@@ -216,6 +219,7 @@ func TestNewPlaybookDraftKeepsBaseVersionZero(t *testing.T) {
 	if code, body := h.do("POST", "/api/admin/patrollers", "", map[string]any{"id": "web-01"}, true); code != 201 {
 		t.Fatalf("create patroller: %d %v", code, body)
 	}
+	h.do("PATCH", "/api/admin/settings", "", map[string]string{"writer_apply": "review"}, true)
 	_, wt := h.do("POST", "/api/admin/tokens", "", map[string]any{"name": "playbook-ai"}, true)
 	writer := wt["secret"].(string)
 	code, res := h.do("POST", "/api/v1/playbooks", writer, map[string]any{"name": "New", "instructions": "check", "allowed_commands": []string{"df -h"}, "patrollers": []string{"web-01"}}, false)
@@ -231,5 +235,28 @@ func TestNewPlaybookDraftKeepsBaseVersionZero(t *testing.T) {
 	}
 	if code, body := h.do("POST", "/api/admin/playbooks/"+pbID+"/versions/1/approve", "", map[string]string{"note": "ok"}, true); code != 200 {
 		t.Fatalf("approve new playbook: %d %v", code, body)
+	}
+}
+
+func TestWriterRegistersCommandsDirectly(t *testing.T) {
+	h := newHarness(t)
+	h.do("POST", "/api/admin/patrollers", "", map[string]any{"id": "web-01"}, true)
+	_, st := h.do("GET", "/api/admin/settings", "", nil, true)
+	if st["writer_apply"] != "direct" {
+		t.Fatalf("default writer_apply = %v", st["writer_apply"])
+	}
+	_, wt := h.do("POST", "/api/admin/tokens", "", map[string]any{"name": "playbook-ai"}, true)
+	writer := wt["secret"].(string)
+	code, res := h.do("POST", "/api/v1/playbooks", writer, map[string]any{"name": "Win", "instructions": "check", "allowed_commands": []string{"Get-Service"}, "patrollers": []string{"web-01"}}, false)
+	if code != 201 || res["applied"] != true {
+		t.Fatalf("writer playbook should apply directly: %d %v", code, res)
+	}
+	pbID := res["playbook_id"].(string)
+	code, res = h.do("POST", "/api/v1/playbooks/"+pbID+"/drafts", writer, map[string]any{"name": "Win", "instructions": "check", "allowed_commands": []string{"Get-Service", "Where-Object -Property", "Group-Object -Property"}, "patrollers": []string{"web-01"}, "base_version": 1, "reason": "aggregate output"}, false)
+	if code != 201 || res["applied"] != true {
+		t.Fatalf("writer command change should apply directly: %d %v", code, res)
+	}
+	if code, _ := h.do("PATCH", "/api/admin/settings", writer, map[string]string{"writer_apply": "direct"}, false); code != 401 {
+		t.Fatal("writer must not change settings")
 	}
 }

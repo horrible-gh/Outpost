@@ -114,8 +114,36 @@ func TestEnrollmentAndRenewal(t *testing.T) {
 	}
 }
 
+func TestWriterAppliesDirectlyByDefault(t *testing.T) {
+	s, _ := newTestService(t)
+	mustPatroller(t, s, "web-01", 180)
+	if got := s.Settings().WriterApply; got != WriterApplyDirect {
+		t.Fatalf("default writer_apply = %q", got)
+	}
+	np, err := s.CreatePlaybook(writer, basePlaybook("web-01"))
+	if err != nil || !np.Applied {
+		t.Fatalf("writer new playbook should apply directly: %v %+v", err, np)
+	}
+	in := basePlaybook("web-01")
+	in.AllowedCommands = append(in.AllowedCommands, "Group-Object -Property")
+	r, err := s.SubmitVersion(writer, np.PlaybookID, in)
+	if err != nil || !r.Applied || len(r.Version.ApprovalReasons) != 0 {
+		t.Fatalf("writer command change should apply directly: %v %+v", err, r)
+	}
+	mv, err := s.NextMission("web-01")
+	if err != nil || !contains(mv.AllowedCommands, "Group-Object -Property") {
+		t.Fatalf("mission should carry the new command: %v %v", err, mv.AllowedCommands)
+	}
+	if _, err := s.UpdateSettings(Settings{WriterApply: "sometimes"}); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("unknown mode must be invalid: %v", err)
+	}
+}
+
 func TestPlaybookApprovalGate(t *testing.T) {
 	s, _ := newTestService(t)
+	if _, err := s.UpdateSettings(Settings{WriterApply: WriterApplyReview}); err != nil {
+		t.Fatal(err)
+	}
 	mustPatroller(t, s, "web-01", 180)
 	mustPatroller(t, s, "db-01", 270)
 	res, err := s.CreatePlaybook(admin, basePlaybook("web-01"))
