@@ -68,12 +68,37 @@ is deleted afterwards.
 | `-data` | `outpost-data` | State file, journals, setup token. |
 | `-secure-cookies` | `false` | Set when served over HTTPS. |
 
-Build for the Pi:
+### Build for Raspberry Pi (Linux ARM64)
+
+The standard deployment target is a Raspberry Pi running a 64-bit Linux OS.
+From the repository root, with Go 1.24 or newer installed:
 
 ```bash
-CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags="-s -w" -o outpost ./cmd/outpost   # 64-bit OS
-CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=7 go build -trimpath -ldflags="-s -w" -o outpost ./cmd/outpost   # 32-bit OS
+bash scripts/build.sh
 ```
+
+The script always cross-compiles a static Linux ARM64 (ARMv8.0) executable,
+regardless of the build host, and replaces the root `outpost` binary only
+after a successful build. The equivalent Go command is:
+
+```bash
+CGO_ENABLED=0 GOOS=linux GOARCH=arm64 GOARM64=v8.0 go build -trimpath -ldflags="-s -w" -o outpost ./cmd/outpost
+```
+
+Every successful push to `main` also produces an **outpost-linux-arm64**
+artifact in GitHub Actions. Download the artifact ZIP, extract its
+`outpost-linux-arm64.tar.gz`, and verify the extracted executable:
+
+```bash
+tar -xzf outpost-linux-arm64.tar.gz
+sha256sum -c SHA256SUMS
+```
+
+Replace the deployed executable using the existing service's stop/start
+procedure. Keep the configured data directory and service flags unchanged.
+The archive contains no production state or credentials. A 32-bit OS cannot
+run this ARM64 executable; `uname -m` should report `aarch64` and
+`getconf LONG_BIT` should report `64`.
 
 ## Storage
 
