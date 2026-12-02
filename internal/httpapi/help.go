@@ -42,6 +42,7 @@ func (s *Server) handleHelp(w http.ResponseWriter, r *http.Request, _ core.Actor
 			"POST /api/v1/playbooks/{id}/drafts with the full new content, base_version set to the active version, and a reason.",
 			"202 Accepted means the draft waits for the administrator; 201 Created means it was applied.",
 		},
+		"pagination":    "Opt in on list routes with page=1&limit=20. Page size is capped at 200. Responses include total (filtered matches), page, limit and has_more. Out-of-range pages clamp to the last page; invalid/non-positive numbers return 400. summary=1 requests compact list data. Legacy queries remain compatible; see route summaries for filters and playbook version detail routes.",
 		"approval_rule": "A writer's change to allowed_commands or patrollers, and any new playbook from a writer, waits for administrator approval. Instruction-only changes apply immediately.",
 		"guardrails":    core.Guardrails,
 		"errors":        "Errors are JSON {\"error\": message}. 400 invalid input, 401 missing or bad credential, 403 forbidden, 404 not found, 409 conflict (state changed; re-read), 413 body too large, 429 too many attempts.",

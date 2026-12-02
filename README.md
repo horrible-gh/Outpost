@@ -104,6 +104,78 @@ Back up the whole data directory.
 request body, the patroller and writer workflows, and the guardrails. Point an
 AI at it first.
 
+## Browsing long histories
+
+The console requests **20 rows per page**, rather than appending every journal,
+issue, directive, token or playbook version to the screen. Filters apply before
+pagination, and older records remain available through the next/previous page
+controls. Pagination does not delete journals, versions, missions or other
+stored history.
+
+List APIs support an opt-in `page=1&limit=20` query. The response keeps its
+collection key (`journals`, `issues`, `playbooks`, `versions`, `directives`,
+`tokens`, `patrollers` or `roster`) and adds `total`, `page`, `limit`, `has_more`.
+`total` counts **all matches of the current filters**, not just the returned rows.
+Pages start at 1; the default page size is 20 and the maximum is 200. A page beyond
+the end is clamped to the last page (or page 1 for an empty result). Invalid or
+non-positive page/limit values return 400. Ordering is stable for equal timestamps.
+
+- **Journals:** `patroller`, `status`, `from`, `until`. `from` is inclusive and
+  `until` is exclusive, both RFC3339 timestamps including an explicit timezone.
+  `summary=1` returns list fields and a findings count without findings, file paths
+  or Markdown. Select `/api/v1/journals/{id}` for the full journal. The legacy
+  `before` cursor remains supported for non-paged requests; it cannot be combined
+  with page/summary/date queries.
+- **Issues:** `patroller`, `status=open|closed`; `summary=1` omits journal IDs.
+  `counts.open` and `counts.closed` respect the patroller filter independently of
+  the selected status. Matching issues are sorted before the page is selected, so
+  a recurring old issue reported again can appear at the top.
+- **Playbooks:** paged `/api/v1/playbooks` returns summaries and accepts
+  `group=pending|active|inactive`, with counts for all groups. A pending draft
+  and its currently active playbook can appear in their respective groups.
+  `/api/v1/playbooks/{id}?view=current` returns only the active version (or latest
+  when none is active), plus `version_count`. `/api/v1/playbooks/{id}/versions`
+  pages through metadata, newest version first; add `/{version}` to read one full
+  historical version. These routes use the same admin/writer read permissions.
+- **Directives:** `status=active|ended` and optional `target`.
+- **Tokens:** `kind=writer|patroller|enrollment` and
+  `status=active|expired|revoked`. Hashes are not exposed.
+- **Patrollers:** paged rows include applied playbook names/versions and the
+  current credential expiry, avoiding downloads of all playbook and token history.
+- **Overview:** `page`, `limit`, `summary=1` page the roster without full mission
+  instruction snapshots. `roster_counts` gives counts across the complete roster.
+  `counts_only=1` skips roster construction for navigation badges.
+
+Legacy list requests without `page` or `summary=1` keep their existing response
+shapes for external patrollers and playbook writers. The console uses the bounded
+queries above; journal bodies and playbook instruction versions are fetched only
+when selected.
+
+The playbook editor's **View playbook** button opens the current editor content,
+including unsaved changes, in a large Markdown reader. It starts at **14px**, has
+text-size controls, and closes with Escape or Close. Historical versions and
+journal bodies can use the same reader. Rendering stays in the browser and uses
+bundled code; raw HTML is displayed as text and links use an allowlist.
+
+Journal lists and documents scroll independently within the window. Playbook
+lists and editing panes do the same, and long tables, version histories, command
+lists and roster boards have bounded scroll areas. Paging a list or version
+history preserves unfinished forms in the adjacent pane.
+
+### Validation
+
+Run `go test ./...` for the server and API regression tests. An optional browser
+integration check uses Playwright installed in your Node environment:
+
+```bash
+node scripts/ui-smoke.cjs
+```
+
+It builds and starts a local server with temporary synthetic records, exercises
+multiple pages, filters, preserved forms, the Markdown reader and mobile layouts,
+then removes its test data. `OUTPOST_GO`, `OUTPOST_TEST_BINARY` and
+`OUTPOST_CHROMIUM` can select an existing compiler, server binary or browser.
+
 ## Layout
 
 ```text

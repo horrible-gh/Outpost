@@ -287,7 +287,7 @@ func (s *Service) Issues(f IssueFilter) []Issue {
 	}
 	var out []Issue
 	s.view(func() {
-		for i := len(s.state.Issues) - 1; i >= 0 && len(out) < f.Limit; i-- {
+		for i := len(s.state.Issues) - 1; i >= 0; i-- {
 			is := s.state.Issues[i]
 			if f.PatrollerID != "" && is.PatrollerID != f.PatrollerID {
 				continue
@@ -304,6 +304,9 @@ func (s *Service) Issues(f IssueFilter) []Issue {
 		}
 		return out[i].LastSeenAt.After(out[j].LastSeenAt)
 	})
+	if len(out) > f.Limit {
+		out = out[:f.Limit]
+	}
 	return out
 }
 
@@ -356,13 +359,14 @@ func (s *Service) openIssueByKeyLocked(patrollerID, key string) *Issue {
 // ---------- overview ----------
 
 type RosterEntry struct {
-	Patroller   Patroller    `json:"patroller"`
-	WindowStart time.Time    `json:"window_start"`
-	WindowEnd   time.Time    `json:"window_end"`
-	State       string       `json:"state"` // done, findings, open, missed, not_started, waiting, disabled
-	Mission     *Mission     `json:"mission,omitempty"`
-	Journal     *JournalMeta `json:"journal,omitempty"`
-	OpenIssues  int          `json:"open_issues"`
+	Patroller     Patroller    `json:"patroller"`
+	WindowStart   time.Time    `json:"window_start"`
+	WindowEnd     time.Time    `json:"window_end"`
+	State         string       `json:"state"` // done, findings, open, missed, not_started, waiting, disabled
+	Mission       *Mission     `json:"mission,omitempty"`
+	Journal       *JournalMeta `json:"journal,omitempty"`
+	OpenIssues    int          `json:"open_issues"`
+	FindingsCount int          `json:"findings_count,omitempty"`
 }
 
 type Overview struct {
