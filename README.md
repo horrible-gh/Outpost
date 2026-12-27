@@ -218,3 +218,11 @@ internal/patrol    host collectors and analysis from the previous version,
 - `outpost-probe`: a one-shot CLI built from `internal/patrol` that prints a
   baseline JSON summary for patrollers to start from.
 - A small patroller wrapper script (enroll, get mission, run the AI, submit).
+
+## License
+
+[MIT License](LICENSE) - Copyright (c) 2026 horrible-gh.
+
+The executable contains the Go runtime and standard library. Ship `LICENSE` and
+[`THIRD_PARTY_NOTICES.txt`](THIRD_PARTY_NOTICES.txt) with every copy of the executable; the
+CI archive already includes both.
